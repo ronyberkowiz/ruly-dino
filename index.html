@@ -2120,12 +2120,12 @@ function buildPlants() {
   /* fewer, larger stalactites — a dozen small ones read as ceiling clutter */
   if (window.MANIFEST.stalactite) for (let i = 0; i < 6; i++) {
     const g = new THREE.Group();
-    const h = 1.9 + Math.random() * 2.5;
+    const h = 1.4 + Math.random() * 1.4;                   // shorter — decor must never look like the duck-obstacle
     const b = billboard('stalactite', h);
     b.scale.x *= Math.random() < 0.5 ? -1 : 1;
     g.add(b);
     g.userData.sprite = b;
-    const x = (i % 2 ? 1 : -1) * (0.8 + Math.random() * 3.2);
+    const x = (i % 2 ? 1 : -1) * (3.9 + Math.random() * 1.2);   // over the WALLS, never above a lane (same art as the obstacle)
     g.position.set(x, ceilY(x) - h, -(i / 6) * VIEW);      // top meets the roof, tip points down
     g.visible = false;
     scene.add(g);
@@ -2138,7 +2138,13 @@ function buildPlants() {
 }
 
 /* ------------------------- entities ------------------------- */
+/* creatures that swim/fly TOWARD you close faster than the world scrolls. Spawning them at the plain
+   slot depth made them arrive early — overtaking egg trails in their lane (eggs led you INTO a ptero) or
+   landing together with the other lanes' pieces (all 3 river lanes blocked). Push them out so they ARRIVE
+   exactly when a still object at that slot would. */
+const APPROACH = { ptero: 3.2, plesio2: 4.2, puffer: 3.4 };
 function addEnt(kind, lane, z, baseY) {
+  if (APPROACH[kind] && S.speed > 0) z *= (S.speed + APPROACH[kind]) / S.speed;
   const obj = TPL[kind]();
   const off = S.water ? RIVER_OFF : 0;                   // river entities live beside the track
   obj.position.set((lane + off) * LANE_X * laneScale(), 0, -z);
@@ -2161,15 +2167,41 @@ function addEnt(kind, lane, z, baseY) {
    yellow = jump ↑ · blue = duck ↓ · red = go around ←→. Not tinted by the stage, so it reads in the cave too. */
 const ACTION_COL = { jump: 0xffd21f, slide: 0x2f9bff, block: 0xff3b2f };
 const RING_SKIP = new Set(['stone-block', 'fallrock', 'pit', 'puddle']);   // ridable / own target ring / already a ground decal
-const ringGeo = new THREE.RingGeometry(0.95, 1.4, 40), discGeo = new THREE.CircleGeometry(0.95, 40);
+/* sky: no ground to draw a ring on — a soft pulsing RED glow behind each obstacle (ptero / canopy) says
+   "go around", and sets them apart from the purely decorative sky islands */
+let haloTex = null;
+function addFlyHalo(obj, kind) {
+  if (!haloTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 8, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,70,50,.85)'); g.addColorStop(0.55, 'rgba(255,60,40,.35)'); g.addColorStop(1, 'rgba(255,60,40,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    haloTex = new THREE.CanvasTexture(c);
+  }
+  const sz = kind === 'canopy' ? 4.2 : 3.4;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), new THREE.MeshBasicMaterial({ map: haloTex, transparent: true,
+    opacity: 0.8, depthWrite: false, fog: false }));   // fog off: stays vivid at distance, where you need the warning
+  m.position.set(0, kind === 'canopy' ? 0.8 : 1.85, -0.3);   // centred on the sprite, just behind it
+  const inv = obj.scale.x ? 1 / Math.abs(obj.scale.x) : 1;
+  m.scale.set(inv, inv, 1);
+  obj.add(m);
+  obj.userData.ring = m;                                   // shares the ring's pulse
+}
+const ringGeo = new THREE.RingGeometry(0.95, 1.4, 40), discGeo = new THREE.CircleGeometry(0.95, 40),
+  rimGeo = new THREE.RingGeometry(1.4, 1.56, 40);
+const rimMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, fog: false });
 function addActionRing(obj, kind, allLanes) {
   const rule = RULE[kind];
-  if (!rule || RING_SKIP.has(kind) || S.stage === 'fly') return;
+  if (!rule) return;
+  if (S.stage === 'fly') { addFlyHalo(obj, kind); return; }
+  if (RING_SKIP.has(kind)) return;
   const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: ACTION_COL[rule], transparent: true,
-    opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }));
+    opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, fog: false }));
   /* soft filled disc inside the bright ring = reads from far away, not just a thin line */
   m.add(new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: ACTION_COL[rule], transparent: true,
-    opacity: 0.28, depthWrite: false, side: THREE.DoubleSide })));
+    opacity: S.water ? 0.5 : 0.28, depthWrite: false, side: THREE.DoubleSide, fog: false })));
+  /* white rim: keeps the colour readable on ANY ground — on turquoise water yellow alone read as a green lily pad */
+  m.add(new THREE.Mesh(rimGeo, rimMat));
   m.rotation.x = -Math.PI / 2; m.position.y = 0.05;
   m.position.z = 0.9;                                    // nudged toward the player so the sprite never hides it
   if (allLanes) m.scale.set(3.0, 0.75, 1);               // spans the whole track (scale.y = depth after the rotate)
@@ -2194,7 +2226,7 @@ function clearEnts() {
 const SPAWN_TABLE = {
   jungle: ['rock', 'trex', 'raptor', 'boulder', 'bush', 'stone-gate'],
   night: ['rock', 'trex', 'raptor', 'boulder', 'bush', 'stone-gate'],
-  cave: ['stalagmite', 'stalactite', 'siderock', 'stone-block', 'stone-block'],
+  cave: ['stalagmite', 'stalagmite', 'stalactite', 'stalactite', 'siderock', 'stone-block', 'stone-block', 'stone-block'],   // trains ~25% (was 40%)
   fly: ['ptero', 'ptero', 'canopy']
 };
 const BLOCKERS = ['boulder', 'bush', 'raptor'];
@@ -2239,7 +2271,7 @@ function spawnAhead() {
         } else if (r < 0.86) {                              // an obstacle in this lane
           const k = pick();
           const wide = k === logK || k === 'branch-water' || (k === 'croc' && window.MANIFEST.croc);
-          addEnt(k, wide ? 0 : lane, k === 'plesio2' || k === 'puffer' ? z + 20 : z);
+          addEnt(k, wide ? 0 : lane, z);                      // movers are time-compensated inside addEnt
           if (wide) full = true;                            // full-width log/croc — everything else must jump it
         }                                                   // else: leave this lane open (never all three blocked)
       }
@@ -2309,12 +2341,13 @@ function spawnAhead() {
           const n = 3 + ((Math.random() * 4) | 0);
           for (let i = 0; i < n; i++) {
             addEnt(kind, lane, S.nextZ + i * 3.6);
+            if (i === 0) addActionRing(S.ents[S.ents.length - 1].obj, 'rock', false);   // yellow = hop on and ride!
             addEnt('egg', lane, S.nextZ + i * 3.6, 2.3); // hover above the train
           }
           S.nextZ += n * 3.6 + 13 + Math.random() * 6;
         } else {
           addEnt(kind, lane, S.nextZ);
-          if (kind === 'stalactite' && Math.random() < 0.45)   // ceiling egg — super jump!
+          if (kind === 'stalactite' && Math.random() < 0.25)   // ceiling egg — super jump!
             addEnt('egg', lane, S.nextZ + 4, 3.5);
           S.nextZ += (S.stage === 'fly' ? 18 : 15) + Math.random() * 8 + Math.max(0, 1 - at / RAMP.calm) * 10;   // roomier early
         }
@@ -2819,7 +2852,8 @@ function update(dt) {
         }
       }
       if (en.kind === 'shark') {                           // cruises across the river
-        en.lane = Math.sin(S.t * 1.1 + en.ph) * 1.0;
+        if (en.lane0 == null) en.lane0 = en.lane;
+        en.lane = en.lane0 + Math.sin(S.t * 1.1 + en.ph) * 0.3;   // sways WITHIN its lane (was: swept all 3 lanes, could close the open one)
         en.obj.position.x = (en.lane + en.off) * LANE_X;
         if (!en.called && en.z < 15) {                     // Ruly spots the fin — dodge!
           en.called = true;
@@ -2841,7 +2875,7 @@ function update(dt) {
         }
       }
       en.obj.position.z = -en.z;
-      if (en.obj.userData.ring) en.obj.userData.ring.material.opacity = 0.6 + 0.35 * Math.sin(S.t * 6 + en.ph);   // gentle pulse
+      if (en.obj.userData.ring) en.obj.userData.ring.material.opacity = 0.78 + 0.22 * Math.sin(S.t * 6 + en.ph);   // gentle pulse
     }
     S.ents = S.ents.filter(en => {
       if (en.z <= -6 || en.gone) { scene.remove(en.obj); return false; }
@@ -3435,7 +3469,12 @@ loadTextures(() => {
     const t = TEX[name]; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.repeat.set(repX, repY); t.needsUpdate = true;
     return t;
   };
-  if (TEX['river-water']) { waterMat.map = tileMap('river-water', 1, 10); waterMat.needsUpdate = true; }
+  if (TEX['river-water']) {
+    /* the painting is a river WITH painted banks — open water is only its middle ~42%. Showing the whole
+       image made the channel read one lane wide (side lanes/eggs looked like they were on land, painted bank
+       rocks looked like obstacles). Crop the UV to the water band so all 3 swim lanes sit in open water. */
+    waterMat.map = tileMap('river-water', 0.36, 10); waterMat.map.offset.x = 0.32; waterMat.needsUpdate = true;
+  }
   /* round 6: purpose-made top-down tiles (path/grass/cave) — every ground surface now scrolls
      with the run at true speed (rate = repeats/length, see the update loop). Each painted map
      still falls back to its procedural texture when the image is missing. */
