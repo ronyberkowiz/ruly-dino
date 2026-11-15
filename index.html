@@ -188,7 +188,10 @@
     <div class="hRow"><span class="hIco">👈👉</span><div>החלקה הצידה = החלפת מסלול<br><small>פעמיים ברצף = גלגול מעל מכשולים!</small></div></div>
     <div class="hRow"><span class="hIco">🌿</span><div>רואים ליאנה? קפצו אליה —<br><small>נדנדת טרזן אל הנהר!</small></div></div>
     <div class="hRow"><span class="hIco">🪙</span><div>מטבע הפטרוזאור = טיסה בשמיים</div></div>
-    <div class="hRow"><span class="hIco">🦖</span><div>מעדתם פעמיים ברצף? הטירקס תופס!</div></div>
+    <div class="hRow"><span class="hIco">🟡</span><div>עיגול צהוב = קופצים ↑</div></div>
+    <div class="hRow"><span class="hIco">🔵</span><div>עיגול כחול = מתכופפים ↓</div></div>
+    <div class="hRow"><span class="hIco">🔴</span><div>עיגול אדום = עוקפים ←→</div></div>
+    <div class="hRow"><span class="hIco">🦖</span><div>נגמרו הכפות כשהטירקס רודף? הוא תופס!</div></div>
     <div id="helpClose">לחצו כדי לסגור</div>
   </div>
 </div>
@@ -211,7 +214,7 @@
 
 const LANE_X = 2.2, VIEW = 95;
 const JUMP_TIME = 0.62, SLIDE_TIME = 0.72, LANE_SWAP = 0.16;
-const START_SPEED = 8.5, MAX_SPEED = 19, ACCEL = 0.2;
+const START_SPEED = 7, MAX_SPEED = 15, ACCEL = 0.09;   // tuned for a 6-year-old: ~90s to top speed (was 8.5→19 in ~52s)
 const SPIN_EVERY = 4, SPIN_TIME = 0.85, SHIELD_TIME = 12, DOUBLE_TAP = 0.35;
 const CAVE_EVERY = 450, CAVE_LEN = 380, FLY_TIME = 20, COIN_GAP = 260;
 
@@ -281,6 +284,7 @@ const isGround = () => S.stage === 'jungle' || S.stage === 'night';
    brushing the player */
 const laneScale = () => S.stage === 'fly' ? 1.15 : 1;   // fly lanes were spread so wide a side-lane player clung to the frame edge
 const hasNight = () => !!window.MANIFEST['bg-night'];
+function buzz(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
 function syncHud() {
   eggEl.textContent = S.eggs;
   heartEls.forEach((el, i) => {                          // paw prints come from CSS; just toggle lost ones
@@ -576,15 +580,19 @@ function act(dir) {
 const cv = $('cv');
 (() => {
   let sx = 0, sy = 0, live = false;
-  const TH = 26;
-  cv.addEventListener('pointerdown', e => { e.preventDefault(); sx = e.clientX; sy = e.clientY; live = true; });
+  /* swipe threshold scales with the screen (a child's finger wobbles more than 26px); min 30px */
+  let TH = 30;
+  cv.addEventListener('pointerdown', e => { e.preventDefault(); sx = e.clientX; sy = e.clientY; live = true;
+    TH = Math.max(30, Math.min(innerWidth, innerHeight) * 0.075); });
   cv.addEventListener('pointermove', e => {
     if (!live) return;
     const dx = e.clientX - sx, dy = e.clientY - sy;
     const adx = Math.abs(dx), ady = Math.abs(dy);
     if (adx < TH && ady < TH) return;
     live = false;
-    if (adx > TH && dy < -TH * 0.75) {                   // diagonal swipe up: lane-change + jump together
+    /* diagonal swipe up = lane-change + jump — only when the swipe is TRULY diagonal (both axes
+       comparable), so a slightly crooked upward swipe stays a plain jump */
+    if (adx > TH * 0.6 && dy < -TH * 0.6 && adx < ady * 1.7 && ady < adx * 1.7) {
       act(dx > 0 ? 'right' : 'left');
       act('up');
     } else if (adx > ady) act(dx > 0 ? 'right' : 'left');
@@ -2144,8 +2152,32 @@ function addEnt(kind, lane, z, baseY) {
       o.material.color.copy(curTint).multiplyScalar(curFlick).multiply(o.material.userData.baseTint);
   });
   scene.add(obj);
-  S.ents.push({ kind, lane, z, off, water: S.water, dead: false, obj, ph: Math.random() * 6, baseY: baseY || 0,
-    allLanes: kind === 'log' || kind === 'branch' || kind === 'pit' || kind === 'log-water' || kind === 'branch-water' || (kind === 'croc' && !!window.MANIFEST.croc) });
+  const allLanes = kind === 'log' || kind === 'branch' || kind === 'pit' || kind === 'log-water' || kind === 'branch-water' || (kind === 'croc' && !!window.MANIFEST.croc);
+  addActionRing(obj, kind, allLanes);
+  S.ents.push({ kind, lane, z, off, water: S.water, dead: false, obj, ph: Math.random() * 6, baseY: baseY || 0, allLanes });
+}
+/* ACTION COLOUR CODE — a child who can't read learns colour far faster than 27 obstacle shapes:
+   a glowing ring on the ground under every obstacle says what to do with it.
+   yellow = jump ↑ · blue = duck ↓ · red = go around ←→. Not tinted by the stage, so it reads in the cave too. */
+const ACTION_COL = { jump: 0xffd21f, slide: 0x2f9bff, block: 0xff3b2f };
+const RING_SKIP = new Set(['stone-block', 'fallrock', 'pit', 'puddle']);   // ridable / own target ring / already a ground decal
+const ringGeo = new THREE.RingGeometry(0.95, 1.4, 40), discGeo = new THREE.CircleGeometry(0.95, 40);
+function addActionRing(obj, kind, allLanes) {
+  const rule = RULE[kind];
+  if (!rule || RING_SKIP.has(kind) || S.stage === 'fly') return;
+  const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: ACTION_COL[rule], transparent: true,
+    opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }));
+  /* soft filled disc inside the bright ring = reads from far away, not just a thin line */
+  m.add(new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: ACTION_COL[rule], transparent: true,
+    opacity: 0.28, depthWrite: false, side: THREE.DoubleSide })));
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.05;
+  m.position.z = 0.9;                                    // nudged toward the player so the sprite never hides it
+  if (allLanes) m.scale.set(3.0, 0.75, 1);               // spans the whole track (scale.y = depth after the rotate)
+  m.renderOrder = 2;
+  const inv = obj.scale.x ? 1 / Math.abs(obj.scale.x) : 1;   // keep the ring size even if the sprite group is scaled
+  m.scale.x *= inv; m.scale.y *= inv;
+  obj.add(m);
+  obj.userData.ring = m;
 }
 function addGate(z, dark) {
   const obj = TPL.gate(dark);
@@ -2166,6 +2198,9 @@ const SPAWN_TABLE = {
   fly: ['ptero', 'ptero', 'canopy']
 };
 const BLOCKERS = ['boulder', 'bush', 'raptor'];
+const EASY_TABLE = ['rock', 'rock', 'bush', 'boulder'];
+/* distance (m) at which each kind of challenge first appears — the run teaches one thing at a time */
+const RAMP = { slide: 140, log: 120, snake: 220, hard: 330, calm: 300 };
 function spawnAhead() {
   if (S.transitioning) return;
   while (S.nextZ < VIEW + 10) {
@@ -2238,17 +2273,19 @@ function spawnAhead() {
     } else if (r < 0.6) {
       const rr = Math.random();
       const farFromGate = S.nextCaveAt - (S.dist + S.nextZ) > 70;
-      const hardOk = (S.dist + S.nextZ) >= (S.noHardComboUntil || 0);   // no two "hard" pieces (wall / rolling boulder) stacked within ~45m
-      if (isGround() && rr < 0.09) {                     // fallen trunk across ALL lanes — jump!
+      const at = S.dist + S.nextZ;                        // world distance of this spawn — drives the difficulty RAMP
+      /* gentle ramp: the opening stretch only teaches the basics; trickier pieces unlock with distance */
+      const hardOk = at >= Math.max(S.noHardComboUntil || 0, RAMP.hard);   // walls / rolling boulders only later, never stacked
+      if (isGround() && rr < 0.09 && at >= RAMP.log) {                     // fallen trunk across ALL lanes — jump!
         addEnt('log', 0, S.nextZ);
         S.nextZ += 17 + Math.random() * 6;
-      } else if (isGround() && rr < 0.17) {              // snake slithering across — jump!
+      } else if (isGround() && rr < 0.17 && at >= RAMP.snake) {              // snake slithering across — jump!
         addEnt('snake', 0, S.nextZ);
         S.nextZ += 16 + Math.random() * 6;
-      } else if (isGround() && rr < 0.23) {              // wide trench across ALL lanes — jump!
+      } else if (isGround() && rr < 0.23 && at >= RAMP.snake) {              // wide trench across ALL lanes — jump!
         addEnt('pit', 0, S.nextZ);
         S.nextZ += 16 + Math.random() * 6;
-      } else if (isGround() && rr < 0.30) {              // wide swamp puddle across two lanes — jump!
+      } else if (isGround() && rr < 0.30 && at >= RAMP.log) {              // wide swamp puddle across two lanes — jump!
         addEnt('puddle', Math.random() < 0.5 ? -0.5 : 0.5, S.nextZ);
         S.ents[S.ents.length - 1].span = 1.05;
         S.nextZ += 13 + Math.random() * 5;
@@ -2266,7 +2303,7 @@ function spawnAhead() {
         S.noHardComboUntil = S.dist + S.nextZ + 34 + 45;
         S.nextZ += 16 + Math.random() * 8;
       } else {
-        const tbl = SPAWN_TABLE[S.stage];
+        const tbl = isGround() && at < RAMP.slide ? EASY_TABLE : SPAWN_TABLE[S.stage];   // first metres: jump/dodge only
         const kind = tbl[(Math.random() * tbl.length) | 0];
         if (kind === 'stone-block') {                    // long block train + eggs to ride for
           const n = 3 + ((Math.random() * 4) | 0);
@@ -2279,7 +2316,7 @@ function spawnAhead() {
           addEnt(kind, lane, S.nextZ);
           if (kind === 'stalactite' && Math.random() < 0.45)   // ceiling egg — super jump!
             addEnt('egg', lane, S.nextZ + 4, 3.5);
-          S.nextZ += (S.stage === 'fly' ? 18 : 15) + Math.random() * 8;
+          S.nextZ += (S.stage === 'fly' ? 18 : 15) + Math.random() * 8 + Math.max(0, 1 - at / RAMP.calm) * 10;   // roomier early
         }
       }
     } else {
@@ -2581,7 +2618,7 @@ function reset() {
   if (h.includes('rain')) { WX.next = 1.5; WX.force = 'rain'; }   // instant weather, for testing
   if (h.includes('river')) riverAt = 50;
   if (h.includes('water')) { setWater(true); riverEnd = 1e9; S.nextCaveAt = 1e9; }   // straight into the swim
-  if (h.includes('chase')) S.chaseT = 1e9;                // first stumble = caught (for testing)
+  if (h.includes('chase')) { S.chaseT = 1e9; S.hearts = 1; syncHud(); }   // first stumble = caught (for testing)
   const dm = h.match(/dino=(\w+)/);
   if (dm && DINOS[dm[1]]) curDino = dm[1];
   syncHud();
@@ -2611,10 +2648,14 @@ function takeHit(en) {
     S.invuln = 1.2; sndPop();
     return;
   }
-  if (S.chaseT > 0) { if (en) en.dead = true; caught(); return; }   // second stumble mid-chase — gotcha!
   if (en) en.dead = true;
-  S.hearts--; S.invuln = 1.6; S.shake = 0.38; S.hurtT = 0.7;
-  S.chaseT = (S.stage === 'fly' || S.water) ? 0 : 5;     // no T-Rex in the sky or the river
+  /* every stumble costs exactly ONE paw — 3 paws really means 3 mistakes. The T-Rex only catches you
+     on the LAST paw while it is chasing (was: any 2nd stumble mid-chase = instant game over, even with
+     paws left, which a 6-year-old reads as unfair). */
+  if (S.hearts <= 1 && S.chaseT > 0) { S.hearts = 0; caught(); return; }
+  S.hearts--; S.invuln = 2.4; S.shake = 0.38; S.hurtT = 0.7;
+  S.chaseT = (S.stage === 'fly' || S.water) ? 0 : 3.5;   // no T-Rex in the sky or the river
+  buzz(60);
   sndHit();
   /* clear hit feedback: red vignette + breaking heart */
   hurtEl.style.opacity = '1';
@@ -2800,6 +2841,7 @@ function update(dt) {
         }
       }
       en.obj.position.z = -en.z;
+      if (en.obj.userData.ring) en.obj.userData.ring.material.opacity = 0.6 + 0.35 * Math.sin(S.t * 6 + en.ph);   // gentle pulse
     }
     S.ents = S.ents.filter(en => {
       if (en.z <= -6 || en.gone) { scene.remove(en.obj); return false; }
@@ -3222,7 +3264,7 @@ function update(dt) {
       if (isPickup) {
         if (Math.abs(P.g.position.y - en.baseY) > 1.15) continue;   // must actually reach its height
         en.dead = true; en.gone = true;
-        if (en.kind === 'egg') { S.eggs++; addTotal(1); syncHud(); sndEgg(); }
+        if (en.kind === 'egg') { S.eggs++; addTotal(1); syncHud(); sndEgg(); buzz(8); }
         else if (en.kind === 'egg-life') {                // +1 paw (only if you've lost one), else a normal egg
           if (S.hearts < 3) {
             S.hearts++; syncHud();
