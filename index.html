@@ -192,9 +192,9 @@
     <div class="hRow"><span class="hIco">👈👉</span><div>החלקה הצידה = החלפת מסלול<br><small>פעמיים ברצף = גלגול מעל מכשולים!</small></div></div>
     <div class="hRow"><span class="hIco">🌿</span><div>רואים ליאנה? קפצו אליה —<br><small>נדנדת טרזן אל הנהר!</small></div></div>
     <div class="hRow"><span class="hIco">🪙</span><div>מטבע הפטרוזאור = טיסה בשמיים</div></div>
-    <div class="hRow"><span class="hIco">🟡</span><div>עיגול צהוב = קופצים ↑</div></div>
-    <div class="hRow"><span class="hIco">🔵</span><div>עיגול כחול = מתכופפים ↓</div></div>
-    <div class="hRow"><span class="hIco">🔴</span><div>עיגול אדום = עוקפים ←→</div></div>
+    <div class="hRow"><span class="hIco">⬆️</span><div>חץ צהוב = קופצים</div></div>
+    <div class="hRow"><span class="hIco">⬇️</span><div>חץ כחול = מתכופפים</div></div>
+    <div class="hRow"><span class="hIco">↔️</span><div>חץ אדום = עוקפים</div></div>
     <div class="hRow"><span class="hIco">🦖</span><div>נגמרו הכפות כשהטירקס רודף? הוא תופס!</div></div>
     <div id="helpClose">לחצו כדי לסגור</div>
   </div>
@@ -786,7 +786,7 @@ const STAGE_CFG = {
   /* bgY lowered 40->10: aligns the painting's HORIZON with the game's ground horizon, so the wide vista
      (volcano + sky) shows CONSISTENTLY in both portrait and landscape (no more orientation "jump"), and the
      painting's own foreground sinks below the 3D ground (hidden) instead of leaving a hard seam. */
-  jungle: { bg: 'bg-jungle', sky: 0x8fd3f0, bgY: 10, bgZ: -118, bgW: 195, fog: 0xa5cdb2, fogNear: 30, fogFar: 125, tint: 0xfff4e2, player: 'run' },
+  jungle: { bg: 'bg-jungle', sky: 0x8fd3f0, bgY: 10, bgZ: -118, bgW: 195, fog: 0x8fb39a, fogNear: 30, fogFar: 125, tint: 0xfff4e2, player: 'run' },
   night:  { bg: 'bg-night',  sky: 0x141c46, bgY: 10, bgZ: -118, bgW: 195, fog: 0x2c3168, fogNear: 24, fogFar: 112, tint: 0xaab2e0, player: 'run' },
   /* cave: the whole tunnel image sits small at the corridor's end, like a glowing cave mouth */
   /* cave fog warmed + lightened (0x1f130a->0x33241a) and pushed a little farther (58->66): the old
@@ -1144,6 +1144,7 @@ function blob(parent, r) {
   const m = new THREE.Mesh(new THREE.CircleGeometry(r, 20),
     new THREE.MeshBasicMaterial({ color: 0x1e3a1e, transparent: true, opacity: 0.18, depthWrite: false }));
   m.rotation.x = -Math.PI / 2; m.position.y = 0.02;
+  m.userData.blob = true;
   parent.add(m);
   return m;
 }
@@ -1168,11 +1169,11 @@ function buildTemplates() {
       return g;
     };
   };
-  def('rock', 'rock', 1.05, 0.9);
+  def('rock', 'rock', 1.4, 1.1);                           // ×1.35 — must hold its own next to the roadside plants
   def('trex', 'trex', 4.1, 1.5, 0.5);   // slightly raised so there's a gap to SLIDE under, but low enough not to look like it's floating (was 1.0)
-  def('raptor', 'raptor', 2.4, 1.1);
-  def('boulder', 'boulder', 2.7, 0.8);
-  def('bush', 'bush', 2.35, 1.3);                          // clearly too tall to jump
+  def('raptor', 'raptor', 3.1, 1.3);
+  def('boulder', 'boulder', 3.2, 1.0);
+  def('bush', 'bush', 3.0, 1.5);                            // clearly too tall to jump
   /* jungle standing-stone: the tall roadside stones now come back as a real BLOCK obstacle (dodge to
      another lane) instead of scenery that loomed at the track edge */
   const JSTONE_ART = ['rune-stone', 'stone-slab', 'rock-slab2', 'stone-dolmen'].find(n => window.MANIFEST[n]);
@@ -1187,7 +1188,7 @@ function buildTemplates() {
     };
   }
   def('stone-block', 'stone-block', 2.0, 1.2);
-  def('stalagmite', 'stalagmite', 1.75, 0.85);
+  def('stalagmite', 'stalagmite', 2.3, 1.0);
   def('stalactite', 'stalactite', 5.6, 0, 1.35);          // tip clearly at duck height
   def('ptero', 'ptero-enemy', 2.05, 0, 0.9);
   /* several pterosaur species share the skies — each spawn picks one */
@@ -1798,7 +1799,7 @@ function buildPlants() {
     const kind = 'fern' + (1 + (i % 3));
     const g = TPL[kind]();
     vary(g);
-    const h = 1.4 + Math.random() * 3.2;                 // from little shrubs to giants
+    const h = 1.2 + Math.random() * 2.4;                 // shrubs to big ferns (×0.8: they used to dwarf the obstacles)
     g.scale.set(h * (Math.random() < 0.5 ? -1 : 1), h, h);
     g.position.set((i % 2 ? 1 : -1) * (4.7 + Math.random() * 3.4), 0, -(i / 26) * VIEW);
     scene.add(g);
@@ -1881,15 +1882,15 @@ function buildPlants() {
      (only lightly hazed) so the scenery thins out gradually instead of dropping off a cliff. */
   const MID_POOL = [...FAR_BUSH, ...FAR_TREES, 'fern1', 'fern2', 'fern3', 'fern-rainbow', 'plant-pink',
     'plant-teal', 'flower-bush2', 'nat-ferncluster', 'mushroom'].filter(n => window.MANIFEST[n]);
-  const MID_HAZE = 0xd6ddd0;                                // barely hazed — much closer than the far row
-  if (MID_POOL.length) for (let i = 0; i < 24; i++) {
+  const MID_HAZE = 0xeaeee6;                                // half the old haze — reads as a near wall of jungle
+  if (MID_POOL.length) for (let i = 0; i < 40; i++) {
     const name = MID_POOL[(Math.random() * MID_POOL.length) | 0];
     const tall = FAR_TREES.includes(name);
     const g = deco(name, tall ? 3.4 + Math.random() * 1.8 : 1.6 + Math.random() * 1.6);
     const side = i % 2 ? 1 : -1;
     g.scale.x *= side * (Math.random() < 0.5 ? -1 : 1);
     g.userData.sprite.material.userData.baseTint.set(MID_HAZE);
-    g.position.set(side * (5.2 + Math.random() * 4.6), 0, -(i / 24) * VIEW * 1.5 - 10);
+    g.position.set(side * (4.6 + Math.random() * 3.4), 0, -(i / 40) * VIEW * 1.5 - 8);   // denser + closer: a jungle WALL, no bare ground
     scene.add(g);
     plants.push(g);
   }
@@ -1897,13 +1898,13 @@ function buildPlants() {
      a row of wide strips just in front of the backdrop, base sunk below the horizon so the hard lower
      edge is hidden by the ground. Bridges ground->backdrop and fills the wide sides in landscape. */
   if (window.MANIFEST.treeline) {
-    const mf = window.MANIFEST.treeline, h = 8.5, w = h * (mf.w / mf.h);
+    const mf = window.MANIFEST.treeline, h = 11, w = h * (mf.w / mf.h);   // taller band covers the pale horizon strip
     for (let i = -2; i <= 2; i++) {
       const b = billboard('treeline', h);
       b.material.userData.baseTint.set(HAZE);
       b.material.fog = false;                               // it's already hazy + sits at the horizon; scene fog would wash it to nothing
       b.material.needsUpdate = true;
-      b.position.set(i * (w * 0.9), -2.4, -108);            // overlap slightly so the band is continuous
+      b.position.set(i * (w * 0.9), -3.0, -108);            // overlap slightly so the band is continuous
       treelineG.add(b);
     }
   }
@@ -1922,7 +1923,7 @@ function buildPlants() {
     .filter(n => window.MANIFEST[n]);
   for (let i = 0; i < GROUND_KINDS.length * 2; i++) {
     const kind = GROUND_KINDS[i % GROUND_KINDS.length];
-    const g = deco(kind, 1.1 + Math.random() * 1.3);
+    const g = deco(kind, 0.9 + Math.random() * 1.1);
     g.scale.x *= Math.random() < 0.5 ? -1 : 1;
     vary(g);
     g.position.set((i % 2 ? 1 : -1) * (5.4 + Math.random() * 3.4), 0, -(i / (GROUND_KINDS.length * 2)) * VIEW - 4);
@@ -1968,7 +1969,7 @@ function buildPlants() {
   }
   /* optional painted cave-wall growth: moss / hanging vines / wall crystals / mossy mushroom islands */
   for (const [name, n, h] of [['cave-moss', 6, 1.6], ['cave-vine', 4, 2.6], ['cave-vine2', 4, 2.8],
-    ['cave-crystal-wall', 5, 1.8], ['moss-island', 3, 1.3]]) {
+    ['crystals', 5, 1.6], ['moss-island', 3, 1.3]]) {      // clean 'crystals' clusters (cave-crystal-wall carried a painted dark rectangle)
     if (!window.MANIFEST[name]) continue;
     for (let i = 0; i < n; i++) {
       const g = deco(name, h * (0.8 + Math.random() * 0.5));
@@ -2165,6 +2166,7 @@ function buildPlants() {
    landing together with the other lanes' pieces (all 3 river lanes blocked). Push them out so they ARRIVE
    exactly when a still object at that slot would. */
 const APPROACH = { ptero: 3.2, plesio2: 4.2, puffer: 3.4 };
+const PASS_FADE = new Set(['stalactite', 'stone-gate', 'siderock', 'trex', 'rune-stone', 'canopy', 'ptero', 'bush', 'raptor', 'boulder', 'jungle-stone']);
 function addEnt(kind, lane, z, baseY) {
   if (APPROACH[kind] && S.speed > 0) z *= (S.speed + APPROACH[kind]) / S.speed;
   const obj = TPL[kind]();
@@ -2181,57 +2183,65 @@ function addEnt(kind, lane, z, baseY) {
   });
   scene.add(obj);
   const allLanes = kind === 'log' || kind === 'branch' || kind === 'pit' || kind === 'log-water' || kind === 'branch-water' || (kind === 'croc' && !!window.MANIFEST.croc);
-  addActionRing(obj, kind, allLanes);
+  if (RULE[kind]) { groundObstacle(obj); if (!ARROW_SKIP.has(kind)) addActionArrow(obj, kind); }
   S.ents.push({ kind, lane, z, off, water: S.water, dead: false, obj, ph: Math.random() * 6, baseY: baseY || 0, allLanes });
 }
-/* ACTION COLOUR CODE — a child who can't read learns colour far faster than 27 obstacle shapes:
-   a glowing ring on the ground under every obstacle says what to do with it.
-   yellow = jump ↑ · blue = duck ↓ · red = go around ←→. Not tinted by the stage, so it reads in the cave too. */
-const ACTION_COL = { jump: 0xffd21f, slide: 0x2f9bff, block: 0xff3b2f };
-const RING_SKIP = new Set(['stone-block', 'fallrock', 'pit', 'puddle']);   // ridable / own target ring / already a ground decal
-/* sky: no ground to draw a ring on — a soft pulsing RED glow behind each obstacle (ptero / canopy) says
-   "go around", and sets them apart from the purely decorative sky islands */
-let haloTex = null;
-function addFlyHalo(obj, kind) {
-  if (!haloTex) {
-    const c = document.createElement('canvas'); c.width = c.height = 128;
-    const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 8, 64, 64, 64);
-    g.addColorStop(0, 'rgba(255,70,50,.85)'); g.addColorStop(0.55, 'rgba(255,60,40,.35)'); g.addColorStop(1, 'rgba(255,60,40,0)');
-    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
-    haloTex = new THREE.CanvasTexture(c);
+/* ACTION ARROWS — a child who can't read understands an arrow instantly: a chunky arrow floats by every
+   obstacle saying what to do with it.  ↑ yellow = jump · ↓ blue = duck · ↔ red = go around.
+   (Replaced the coloured ground rings — they read as UI stickers lying on the path.) */
+const ARROW_COL = { jump: '#ffd21f', slide: '#2f9bff', block: '#ff4a3a' };
+const ARROW_SKIP = new Set(['fallrock', 'pit', 'puddle', 'stone-block']);   // own target ring / ground decal / ridable (first block gets one explicitly)
+const arrowTex = {};
+function arrowTexture(rule) {
+  if (arrowTex[rule]) return arrowTex[rule];
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.translate(64, 64);
+  x.beginPath();
+  if (rule === 'block') {                                 // double-headed sideways arrow
+    x.moveTo(-54, 0); x.lineTo(-24, -30); x.lineTo(-24, -13); x.lineTo(24, -13); x.lineTo(24, -30);
+    x.lineTo(54, 0); x.lineTo(24, 30); x.lineTo(24, 13); x.lineTo(-24, 13); x.lineTo(-24, 30); x.closePath();
+  } else {                                                // up arrow (flipped for duck)
+    const d = rule === 'slide' ? -1 : 1;
+    x.moveTo(0, -52 * d); x.lineTo(40, -8 * d); x.lineTo(16, -8 * d); x.lineTo(16, 48 * d);
+    x.lineTo(-16, 48 * d); x.lineTo(-16, -8 * d); x.lineTo(-40, -8 * d); x.closePath();
   }
-  const sz = kind === 'canopy' ? 4.2 : 3.4;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), new THREE.MeshBasicMaterial({ map: haloTex, transparent: true,
-    opacity: 0.8, depthWrite: false, fog: false }));   // fog off: stays vivid at distance, where you need the warning
-  m.position.set(0, kind === 'canopy' ? 0.8 : 1.85, -0.3);   // centred on the sprite, just behind it
-  const inv = obj.scale.x ? 1 / Math.abs(obj.scale.x) : 1;
-  m.scale.set(inv, inv, 1);
-  obj.add(m);
-  obj.userData.ring = m;                                   // shares the ring's pulse
+  x.lineJoin = 'round';
+  x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 8; x.shadowOffsetY = 4;
+  x.lineWidth = 12; x.strokeStyle = '#ffffff'; x.stroke();
+  x.shadowColor = 'transparent';
+  x.fillStyle = ARROW_COL[rule]; x.fill();
+  return (arrowTex[rule] = new THREE.CanvasTexture(c));
 }
-const ringGeo = new THREE.RingGeometry(0.95, 1.4, 40), discGeo = new THREE.CircleGeometry(0.95, 40),
-  rimGeo = new THREE.RingGeometry(1.4, 1.56, 40);
-const rimMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, fog: false });
-function addActionRing(obj, kind, allLanes) {
-  const rule = RULE[kind];
+
+function addActionArrow(obj, kind, rule) {
+  rule = rule || RULE[kind];
   if (!rule) return;
-  if (S.stage === 'fly') { addFlyHalo(obj, kind); return; }
-  if (RING_SKIP.has(kind)) return;
-  const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: ACTION_COL[rule], transparent: true,
-    opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-  /* soft filled disc inside the bright ring = reads from far away, not just a thin line */
-  m.add(new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: ACTION_COL[rule], transparent: true,
-    opacity: S.water ? 0.5 : 0.28, depthWrite: false, side: THREE.DoubleSide, fog: false })));
-  /* white rim: keeps the colour readable on ANY ground — on turquoise water yellow alone read as a green lily pad */
-  m.add(new THREE.Mesh(rimGeo, rimMat));
-  m.rotation.x = -Math.PI / 2; m.position.y = 0.05;
-  m.position.z = 0.9;                                    // nudged toward the player so the sprite never hides it
-  if (allLanes) m.scale.set(3.0, 0.75, 1);               // spans the whole track (scale.y = depth after the rotate)
-  m.renderOrder = 2;
-  const inv = obj.scale.x ? 1 / Math.abs(obj.scale.x) : 1;   // keep the ring size even if the sprite group is scaled
-  m.scale.x *= inv; m.scale.y *= inv;
-  obj.add(m);
-  obj.userData.ring = m;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: arrowTexture(rule), transparent: true,
+    depthTest: false, depthWrite: false, fog: false }));
+  sp.renderOrder = 5;
+  const sz = S.stage === 'fly' ? 1.2 : 1.1;
+  /* local top of the sprite (computed from its geometry — the group's world matrix isn't updated yet) */
+  let top = 2;
+  const spr = obj.userData.sprite;
+  if (spr && spr.geometry) {
+    if (!spr.geometry.boundingBox) spr.geometry.computeBoundingBox();
+    top = spr.position.y + spr.geometry.boundingBox.max.y * Math.abs(spr.scale.y);
+  }
+  /* duck obstacles hang/arch overhead -> the ↓ sits UNDER them, in front; everything else floats above */
+  const y = rule === 'slide' ? 0.95 : Math.min(top + 0.55, 4.2);
+  const inv = obj.scale.x ? 1 / Math.abs(obj.scale.x) : 1, invY = obj.scale.y ? 1 / Math.abs(obj.scale.y) : 1;
+  sp.scale.set(sz * inv, sz * invY, 1);
+  sp.position.set(0, y * invY, rule === 'slide' ? 1.2 : 0.2);
+  sp.userData.y0 = sp.position.y;
+  obj.add(sp);
+  obj.userData.arrow = sp;
+}
+/* obstacles get a darker, wider contact shadow so they sit ON the ground instead of floating */
+function groundObstacle(obj) {
+  obj.traverse(o => {
+    if (o.userData && o.userData.blob) { o.material.opacity = 0.36; o.material.color.set(0x0b0906); o.scale.setScalar(1.15); }
+  });
 }
 function addGate(z, dark) {
   const obj = TPL.gate(dark);
@@ -2363,7 +2373,7 @@ function spawnAhead() {
           const n = 3 + ((Math.random() * 4) | 0);
           for (let i = 0; i < n; i++) {
             addEnt(kind, lane, S.nextZ + i * 3.6);
-            if (i === 0) addActionRing(S.ents[S.ents.length - 1].obj, 'rock', false);   // yellow = hop on and ride!
+            if (i === 0) addActionArrow(S.ents[S.ents.length - 1].obj, kind, 'jump');   // yellow ↑ = hop on and ride!
             addEnt('egg', lane, S.nextZ + i * 3.6, 2.3); // hover above the train
           }
           S.nextZ += n * 3.6 + 13 + Math.random() * 6;
@@ -2382,7 +2392,10 @@ function spawnAhead() {
         let eLane = lane;
         for (let i = 0; i < 6; i++) {
           addEnt(i === speedAt ? 'egg-speed' : 'egg', eLane, S.nextZ + i * 2.4);
-          if (i % 2 === 1 && Math.random() < 0.55) eLane = Math.max(-1, Math.min(1, eLane + (Math.random() < 0.5 ? -1 : 1)));
+          if (i % 2 === 1 && Math.random() < 0.55) {
+            const nx = Math.max(-1, Math.min(1, eLane + (Math.random() < 0.5 ? -1 : 1)));
+            if (!(volcanoT > 0 && nx === lavaLane)) eLane = nx;   // never lead onto the lava
+          }
         }
         S.nextZ += 6 * 2.4 + 8 + Math.random() * 5;
       } else {
@@ -2709,7 +2722,7 @@ function takeHit(en) {
      paws left, which a 6-year-old reads as unfair). */
   if (S.hearts <= 1 && S.chaseT > 0) { S.hearts = 0; caught(); return; }
   S.hearts--; S.invuln = 2.4; S.shake = 0.38; S.hurtT = 0.7;
-  S.chaseT = (S.stage === 'fly' || S.water) ? 0 : 3.5;   // no T-Rex in the sky or the river
+  S.chaseT = (S.stage === 'fly' || S.water || volcanoT > 0) ? 0 : 3.5;   // no T-Rex in the sky, the river or mid-eruption
   buzz(60);
   hitStop = 0.11;                                         // a beat of freeze sells the impact
   const hp = $('hearts'); hp.classList.remove('hpShake'); void hp.offsetWidth; hp.classList.add('hpShake');
@@ -2900,7 +2913,16 @@ function update(dt) {
         }
       }
       en.obj.position.z = -en.z;
-      if (en.obj.userData.ring) en.obj.userData.ring.material.opacity = 0.78 + 0.22 * Math.sin(S.t * 6 + en.ph);   // gentle pulse
+      if (en.z < -0.4 && PASS_FADE.has(en.kind)) {          // tall overhead pieces must never sweep through the camera
+        const o = Math.max(0, 1 + (en.z + 0.4) / 1.6);
+        if (o <= 0) en.obj.visible = false;
+        else en.obj.traverse(m => { if (m.material) { m.material.transparent = true; m.material.opacity = o; } });
+      }
+      if (en.obj.userData.arrow) {                          // arrow bobs gently
+        const a = en.obj.userData.arrow;
+        a.position.y = a.userData.y0 + Math.sin(S.t * 5 + en.ph) * 0.12;
+        a.visible = en.z > 2.5;                             // its job is done once the obstacle is on you — no arrow over Ruly's head
+      }
     }
     S.ents = S.ents.filter(en => {
       if (en.z <= -6 || en.gone) { scene.remove(en.obj); return false; }
@@ -3089,6 +3111,9 @@ function update(dt) {
       lavaLane = Math.random() < 0.5 ? -1 : 1;             // a SIDE lane floods — the other two stay connected
       if (lavaLaneStrip) lavaLaneStrip.position.x = lavaLane * LANE_X;
       if (lavaWarn) lavaWarn.position.x = lavaLane * LANE_X;
+      for (const en of S.ents)                             // the lava lane starts clean: no eggs (treasure on lava) and no obstacles standing in molten rock
+        if (!en.dead && !en.allLanes && en.kind !== 'gate' && Math.round(en.lane) === lavaLane) { en.dead = true; en.gone = true; en.obj.visible = false; }
+      S.chaseT = 0; if (chaser) chaser.visible = false;    // one scary thing at a time
       if (window.MANIFEST['bg-volcano']) setBg('bg-volcano');
       sndThunder(true);
       sndBoom();                                            // the eruption cracks open
@@ -3110,13 +3135,15 @@ function update(dt) {
       /* the lava river burns — hop over it or stay off that lane */
       if (erupting && lavaLaneStrip && isGround() && !S.water && swingT < 0 &&
           Math.abs(S.laneF - lavaLane) < 0.45 && S.groundY < 0.5 &&
-          !(S.jumpT >= 0 && S.jumpT > 0.18 && S.jumpT < 0.82)) {
+          !(S.jumpT >= 0 && Math.sin(S.jumpT * Math.PI) * (S.superJ ? 3.1 : S.spin ? 2.6 : 2.1) > 1.0)) {   // same height test as obstacles
         takeHit(null);
       }
       if (isGround()) {
         const cfg = STAGE_CFG[S.stage];
         const k = erupting ? 0.55 : 0.3;
-        tmpC.set(cfg.tint).lerp(LAVA, k); applyTint(tmpC.getHex());
+        /* the WORLD only gets half the lava grade (plants stay green with an orange glow) — red is kept
+           for the sky, the lava and the falling rocks, so danger reads as danger */
+        tmpC.set(cfg.tint).lerp(LAVA, k * 0.5); applyTint(tmpC.getHex());
         tmpC.set(cfg.sky).lerp(LAVA, k * 0.8); scene.background.copy(tmpC);
         tmpC.set(cfg.fog).lerp(LAVA, k * 0.8); scene.fog.color.copy(tmpC);
       }
@@ -3268,6 +3295,9 @@ function update(dt) {
           const gl = Math.max(0, Math.sin(S.t * 2.2 + en.ph * 3)) ** 12;
           en.obj.userData.glow.material.opacity = 0.4 + 0.12 * Math.sin(S.t * 4 + en.ph) + gl * 0.6;
         }
+      } else if (en.kind === 'raptor' || en.kind === 'trex') {   // a little life: bob + sway
+        en.obj.userData.sprite.rotation.z = Math.sin(S.t * 7 + en.ph) * 0.05;
+        en.obj.userData.sprite.position.y = (en.kind === 'trex' ? 0.5 : 0) + Math.abs(Math.sin(S.t * 7 + en.ph)) * 0.12;
       } else if (en.kind === 'ptero') {
         en.obj.userData.sprite.position.y = 0.9 + Math.sin(S.t * 7 + en.ph) * 0.18;
         en.obj.userData.sprite.scale.y = 1 + Math.sin(S.t * 11 + en.ph) * 0.12;
@@ -3618,7 +3648,7 @@ loadTextures(() => {
   if (TEX['path-jungle2']) junglePathMap = tileMap('path-jungle2', 1, 40);
   /* rich jungle-floor (round 10): lower repeat than the old flat carpet so its dirt patches / moss /
      rocks / ferns read as real ground detail instead of blurring into a uniform green */
-  if (TEX['grass-jungle3']) jungleGrassMap = tileMap('grass-jungle3', 7, 7);
+  if (TEX['grass-jungle3']) jungleGrassMap = tileMap('grass-jungle3', 10, 10);   // finer = less smeared
   else if (TEX['grass-jungle2']) jungleGrassMap = tileMap('grass-jungle2', 12, 12);
   else if (TEX['grass-jungle']) jungleGrassMap = tileMap('grass-jungle', 9, 9);
   if (TEX['cave-floor2']) cavePathMap = tileMap('cave-floor2', 1, 40);
@@ -3652,7 +3682,7 @@ loadTextures(() => {
       lavaStrips.push(strip);
     }
     /* the lava river that floods a whole side lane during eruptions */
-    lavaLaneStrip = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 300), m);
+    lavaLaneStrip = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 300), m);   // full lane: the painted rock banks sit on the lane borders
     lavaLaneStrip.rotation.x = -Math.PI / 2;
     lavaLaneStrip.position.set(LANE_X, 0.028, -80);
     lavaLaneStrip.visible = false;
@@ -3660,7 +3690,7 @@ loadTextures(() => {
     lavaStrips.push(lavaLaneStrip);                       // shares visibility toggling with the edge trails
     /* pre-eruption telegraph: a pulsing red warning on the lane that is about to flood,
        shown during the 2s rumble BEFORE it turns to real lava — so you can clear the lane */
-    lavaWarn = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 300),
+    lavaWarn = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 300),
       new THREE.MeshBasicMaterial({ color: 0xff4020, transparent: true, opacity: 0, depthWrite: false }));
     lavaWarn.rotation.x = -Math.PI / 2;
     lavaWarn.position.set(LANE_X, 0.026, -80);
