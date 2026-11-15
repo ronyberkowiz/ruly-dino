@@ -150,6 +150,10 @@
   @keyframes lifeFlash{0%,100%{box-shadow:0 3px 0 rgba(0,0,0,.28);transform:scale(1)}
     30%{box-shadow:0 3px 0 rgba(0,0,0,.28),0 0 0 10px rgba(255,255,255,.6);transform:scale(1.12)}
     70%{box-shadow:0 3px 0 rgba(0,0,0,.28),0 0 0 4px rgba(255,255,255,.3);transform:scale(1.05)}}
+  .eggPop{animation:eggPop .32s ease}
+  @keyframes eggPop{0%{transform:scale(1)}40%{transform:scale(1.22)}100%{transform:scale(1)}}
+  .hpShake{animation:hpShake .4s ease}
+  @keyframes hpShake{0%,100%{transform:translateX(0)}20%{transform:translateX(-7px) rotate(-3deg)}40%{transform:translateX(6px) rotate(2deg)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
   @keyframes popheart{0%{transform:scale(1)}35%{transform:scale(1.7) rotate(-14deg)}70%{transform:scale(.8) rotate(8deg)}100%{transform:scale(1)}}
 </style>
 <canvas id="cv"></canvas>
@@ -564,7 +568,10 @@ function act(dir) {
   if (S.stage === 'fly') return;                       // flying: lanes only
   if (dir === 'up' && S.jumpT >= 0 && S.jumpT < 0.55 && !S.spin && !S.superJ) {
     S.superJ = true;                                   // double-up: super jump!
-    S.jumpT = Math.min(S.jumpT, 0.3) * 0.6;
+    /* continue SMOOTHLY from the current height on the higher arc (the old reset made Ruly dip mid-air,
+       and could drop him into the "on the ground" part of the jump) */
+    const hNow = Math.sin(S.jumpT * Math.PI) * (S.spin ? 2.6 : 2.1);
+    S.jumpT = Math.asin(Math.min(1, hNow / 3.1)) / Math.PI;
     if (!play('yay', 1)) sndSpin();
     return;
   }
@@ -1103,6 +1110,7 @@ const riverG = new THREE.Group(); scene.add(riverG); riverG.visible = false;
 /* the muddy bank strips get their own texture clone so they can flow with the run
    even when the path itself switches to a painted tile */
 const bankTex = sandTex.clone(); bankTex.needsUpdate = true;
+const riverBanks = [];                                   // the two shore strips (swapped to the painted shore when available)
 const waterMat = tintable(new THREE.MeshBasicMaterial({ map: waterTex }));
 {
   const water = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 320), waterMat);   // wider channel: open water around all 3 swim lanes
@@ -1222,6 +1230,18 @@ function buildTemplates() {
     return g;
   };
   def('egg', 'egg', 0.85, 0.45);
+  {                                                         // a warm golden glow behind every egg: treasure, not a sticker
+    const base = TPL.egg;
+    TPL.egg = () => {
+      const g = base();
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxTexture(), color: 0xffcf3a, transparent: true,
+        opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+      glow.scale.set(1.5, 1.5, 1);
+      g.userData.sprite.add(glow); glow.position.set(0, 0.43, -0.05);
+      g.userData.glow = glow;
+      return g;
+    };
+  }
   def('coin', 'coin', 1.15, 0.5);
   for (let i = 1; i <= 3; i++) def('fern' + i, 'fern' + i, 1, 0);
   if (window.MANIFEST.mushrooms) def('mushrooms', 'mushrooms', 1, 0);
@@ -2005,6 +2025,8 @@ function buildPlants() {
       tintable(new THREE.MeshBasicMaterial({ map: bankTex, transparent: true, opacity: 0.9 })));
     bank.rotation.x = -Math.PI / 2;
     bank.position.set(RC + s * (HALF + 0.3), 0.02, -80);   // muddy edge right at each waterline
+    bank.userData.side = s;
+    riverBanks.push(bank);
     riverG.add(bank);
   }
   /* the strip between the track and the channel: reed clumps, papyrus and pebble piles, so the
@@ -2689,6 +2711,8 @@ function takeHit(en) {
   S.hearts--; S.invuln = 2.4; S.shake = 0.38; S.hurtT = 0.7;
   S.chaseT = (S.stage === 'fly' || S.water) ? 0 : 3.5;   // no T-Rex in the sky or the river
   buzz(60);
+  hitStop = 0.11;                                         // a beat of freeze sells the impact
+  const hp = $('hearts'); hp.classList.remove('hpShake'); void hp.offsetWidth; hp.classList.add('hpShake');
   sndHit();
   /* clear hit feedback: red vignette + breaking heart */
   hurtEl.style.opacity = '1';
@@ -2790,7 +2814,7 @@ function update(dt) {
     const e = S.laneT < 1 ? (1 - Math.pow(1 - S.laneT, 3)) : 1;
     S.laneF = S.laneFrom + (S.lane - S.laneFrom) * e;
 
-    if (S.jumpT  >= 0) { S.jumpT += dt / (S.superJ ? JUMP_TIME * 1.5 : S.spin ? SPIN_TIME : JUMP_TIME); if (S.jumpT >= 1) { S.jumpT = -1; S.spin = false; S.superJ = false; } }
+    if (S.jumpT  >= 0) { S.jumpT += dt / (S.superJ ? JUMP_TIME * 1.5 : S.spin ? SPIN_TIME : JUMP_TIME); if (S.jumpT >= 1) { S.jumpT = -1; S.spin = false; S.superJ = false; onLand(); } }
     if (S.rollT >= 0) { S.rollT += dt / 0.45; if (S.rollT >= 1) S.rollT = -1; }
     if (S.slideT >= 0) { S.slideT += dt / SLIDE_TIME; if (S.slideT >= 1) S.slideT = -1; }
     if (S.invuln > 0) S.invuln -= dt;
@@ -2804,6 +2828,7 @@ function update(dt) {
     if (pathMat.map) pathMat.map.offset.y += mv * ((pathMat.map.repeat.y || 10) / 320);
     if (grassMat.map) grassMat.map.offset.y += mv * ((grassMat.map.repeat.y || 30) / 400);
     bankTex.offset.y += mv / 32;                           // the river's muddy bank strips flow too
+    for (const b of riverBanks) if (b.userData.painted) b.material.map.offset.y = waterMat.map.offset.y;   // shores flow WITH the water
     for (const p of plants) {
       p.position.z += mv;
       if (p.position.z > 8) {
@@ -3239,6 +3264,10 @@ function update(dt) {
       if (['egg', 'egg-speed', 'egg-life', 'coin', 'magnet', 'bubble', 'chest'].includes(en.kind)) {
         en.obj.userData.sprite.position.y = en.baseY + Math.sin(S.t * 5 + en.ph) * 0.12 + (en.kind === 'egg' ? 0.35 : 0.25);   // lift eggs off the path so they float clearly (was sinking into the ground)
         if (en.kind !== 'egg') { const p = 1 + Math.sin(S.t * 6 + en.ph) * 0.08; en.obj.userData.sprite.scale.set(p, p, 1); }
+        else if (en.obj.userData.glow) {                 // shimmer: soft breathing + an occasional bright glint
+          const gl = Math.max(0, Math.sin(S.t * 2.2 + en.ph * 3)) ** 12;
+          en.obj.userData.glow.material.opacity = 0.4 + 0.12 * Math.sin(S.t * 4 + en.ph) + gl * 0.6;
+        }
       } else if (en.kind === 'ptero') {
         en.obj.userData.sprite.position.y = 0.9 + Math.sin(S.t * 7 + en.ph) * 0.18;
         en.obj.userData.sprite.scale.y = 1 + Math.sin(S.t * 11 + en.ph) * 0.12;
@@ -3271,7 +3300,12 @@ function update(dt) {
     }
 
     /* collisions */
-    const jumpHigh = S.jumpT >= 0 && S.jumpT > 0.18 && S.jumpT < 0.82;
+    /* clearance by REAL height, not by a fixed slice of the jump's timeline. The old 18%-82% window was
+       tuned for the normal hop; on the longer, higher super jump Ruly was still ~1.7 high on the way down
+       yet counted as "on the ground" — the main cause of super-jump wipe-outs. */
+    const jAmp = S.water ? 1.9 : S.superJ ? 3.1 : S.spin ? 2.6 : 2.1;
+    const lift = S.jumpT >= 0 ? Math.sin(S.jumpT * Math.PI) * jAmp : 0;
+    const jumpHigh = lift > 1.0;
     const sliding  = S.slideT >= 0;
     for (const en of S.ents) {
       if (en.dead || swingT >= 0) continue;                // mid-swing: airborne over everything
@@ -3298,7 +3332,12 @@ function update(dt) {
       if (isPickup) {
         if (Math.abs(P.g.position.y - en.baseY) > 1.15) continue;   // must actually reach its height
         en.dead = true; en.gone = true;
-        if (en.kind === 'egg') { S.eggs++; addTotal(1); syncHud(); sndEgg(); buzz(8); }
+        if (en.kind === 'egg') {
+          S.eggs++; addTotal(1); syncHud(); sndEgg(); buzz(8);
+          const ex = en.obj.position.x, ey = en.baseY + 0.75, ez = en.obj.position.z;
+          burst(ex, ey, ez, 0xffd84a, 9, { speed: 3.2, size: 0.32, life: 0.4 });
+          eggToCounter(ex, ey, ez);
+        }
         else if (en.kind === 'egg-life') {                // +1 paw (only if you've lost one), else a normal egg
           if (S.hearts < 3) {
             S.hearts++; syncHud();
@@ -3370,16 +3409,98 @@ function update(dt) {
     camera.position.y = (S.stage === 'fly' ? 4.9 : 4.3) + jump * 0.5 + (jitter ? (Math.random() - 0.5) * jitter * 0.4 : 0);
     camera.lookAt(camOff + S.laneF * camLaneX * fLook, 1.4, -9);
   }
+  /* landing squash: quick squat-and-spring */
+  if (S.squashT > 0) {
+    S.squashT -= dt;
+    const k = Math.sin(Math.max(0, S.squashT) / 0.2 * Math.PI);
+    P.g.scale.set(1 + 0.12 * k, 1 - 0.16 * k, 1);
+  } else P.g.scale.set(1, 1, 1);
+  updateFX(dt);
   renderer.render(scene, camera);
 }
 
 /* ------------------------- boot ------------------------- */
 let last = performance.now();
 const TURBO = location.hash.includes('turbo') ? 8 : 1;   // headless testing: several sim steps per frame
+/* ======================= JUICE (game feel) =======================
+   Small, instant reactions to every action - what makes a runner feel alive:
+   egg sparkle-burst + the egg flying into the counter, landing dust + squash, a split-second hit-stop. */
+const FX = [];
+let fxTex = null;
+function fxTexture() {
+  if (fxTex) return fxTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,.75)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  return (fxTex = new THREE.CanvasTexture(c));
+}
+/* n particles from (x,y,z): additive = glowing sparks, else soft dust */
+function burst(x, y, z, color, n, o) {
+  o = o || {};
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.SpriteMaterial({ map: fxTexture(), color, transparent: true, depthWrite: false, fog: false,
+      blending: o.dust ? THREE.NormalBlending : THREE.AdditiveBlending, opacity: o.dust ? 0.55 : 1 });
+    const sp = new THREE.Sprite(m);
+    const sz = (o.size || 0.35) * (0.6 + Math.random() * 0.8);
+    sp.scale.set(sz, sz, 1);
+    sp.position.set(x, y, z);
+    const a = Math.random() * Math.PI * 2, sp0 = (o.speed || 3) * (0.5 + Math.random() * 0.7);
+    const up = o.dust ? 0.6 + Math.random() * 0.8 : (Math.random() - 0.2) * 1.4;
+    sp.userData = { vx: Math.cos(a) * sp0, vy: up * sp0 * 0.6, vz: Math.sin(a) * sp0 * (o.dust ? 0.5 : 1),
+      life: o.life || 0.45, t: 0, sz, grav: o.grav != null ? o.grav : 6, grow: o.dust ? 1.8 : 0.4, op: m.opacity };
+    scene.add(sp); FX.push(sp);
+  }
+}
+function updateFX(dt) {
+  for (let i = FX.length - 1; i >= 0; i--) {
+    const sp = FX[i], u = sp.userData;
+    u.t += dt;
+    const k = u.t / u.life;
+    if (k >= 1) { scene.remove(sp); sp.material.dispose(); FX.splice(i, 1); continue; }
+    u.vy -= u.grav * dt;
+    sp.position.x += u.vx * dt; sp.position.y += u.vy * dt; sp.position.z += u.vz * dt;
+    const sc = u.sz * (1 + u.grow * k);
+    sp.scale.set(sc, sc, 1);
+    sp.material.opacity = u.op * (1 - k * k);
+  }
+}
+/* the collected egg flies up into the HUD counter, which pops when it lands */
+const eggPill = eggEl.parentElement;
+let flyingEggs = 0;
+const _v3 = new THREE.Vector3();
+function eggToCounter(wx, wy, wz) {
+  if (flyingEggs > 6) { popCounter(); return; }
+  _v3.set(wx, wy, wz).project(camera);
+  const sx = (_v3.x * 0.5 + 0.5) * innerWidth, sy = (-_v3.y * 0.5 + 0.5) * innerHeight;
+  const r = eggPill.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.textContent = '\u{1F95A}';
+  el.style.cssText = 'position:fixed;left:0;top:0;z-index:7;font-size:30px;pointer-events:none;' +
+    'transform:translate(' + (sx - 15) + 'px,' + (sy - 15) + 'px) scale(1.2);' +
+    'transition:transform .5s cubic-bezier(.5,-0.3,.8,.6);filter:drop-shadow(0 0 6px #ffe36b)';
+  document.body.appendChild(el);
+  flyingEggs++;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    el.style.transform = 'translate(' + (r.left + 6) + 'px,' + (r.top + 4) + 'px) scale(.6)';
+  }));
+  setTimeout(() => { el.remove(); flyingEggs--; popCounter(); }, 520);
+}
+function popCounter() {
+  eggPill.classList.remove('eggPop'); void eggPill.offsetWidth; eggPill.classList.add('eggPop');
+}
+function onLand() {
+  const x = P.g.position.x, y = (S.water ? 0.1 : S.groundY + 0.05);
+  if (S.water) burst(x, y, 0.2, 0xbff4ff, 12, { speed: 2.6, size: 0.45, life: 0.5, grav: 7 });   // splash
+  else if (S.stage !== 'fly') burst(x, y, 0.4, S.stage === 'cave' ? 0x8a735c : 0xd8b88a, 10, { dust: true, speed: 2.2, size: 0.7, life: 0.55, grav: 1 });
+  S.squashT = 0.2;
+}
+let hitStop = 0;
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
-  if (!paused) for (let i = 0; i < TURBO; i++) update(TURBO > 1 ? 0.04 : dt);
+  if (hitStop > 0 && !paused) { hitStop -= dt; renderer.render(scene, camera); }   // split-second freeze on a hit
+  else if (!paused) for (let i = 0; i < TURBO; i++) update(TURBO > 1 ? 0.04 : dt);
   requestAnimationFrame(frame);
 }
 const totalM = location.hash.match(/settotal=(\d+)/);    // parent hook: restore progress on a new device
@@ -3474,6 +3595,22 @@ loadTextures(() => {
        image made the channel read one lane wide (side lanes/eggs looked like they were on land, painted bank
        rocks looked like obstacles). Crop the UV to the water band so all 3 swim lanes sit in open water. */
     waterMat.map = tileMap('river-water', 0.36, 10); waterMat.map.offset.x = 0.32; waterMat.needsUpdate = true;
+    /* the SAME painting's own banks (mossy stones + jungle plants) become the shores — replacing the flat
+       procedural sand strips that read as wooden planks. Same repeat.y + synced scroll = one seamless river.
+       Left shore is kept narrow (the run track is right beside it); the far right shore is wide. */
+    const IMG_W = 9.2 / 0.36;                              // world width of one full painting across
+    for (const b of riverBanks) {
+      const left = b.userData.side < 0;
+      const u0 = left ? 0.25 : 0.68, u1 = left ? 0.33 : 0.88;   // overlap the waterline slightly so there's no gap
+      const t = TEX['river-water'].clone(); t.needsUpdate = true;
+      t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.repeat.set(u1 - u0, 10); t.offset.x = u0;
+      const w = (u1 - u0) * IMG_W;
+      b.geometry.dispose(); b.geometry = new THREE.PlaneGeometry(w, 320);
+      b.position.x = RIVER_OFF * LANE_X + (left ? -(4.6 + w / 2) + 0.2 : 4.6 + w / 2 - 0.2);   // RIVER_OFF*LANE_X = river centre
+      b.position.y = 0.022;
+      b.material.map = t; b.material.opacity = 1; b.material.transparent = false; b.material.needsUpdate = true;
+      b.userData.painted = true;
+    }
   }
   /* round 6: purpose-made top-down tiles (path/grass/cave) — every ground surface now scrolls
      with the run at true speed (rate = repeats/length, see the update loop). Each painted map
