@@ -3761,7 +3761,7 @@ function update(dt) {
           if (!play('yay', 1)) sndPwr();
         }
         else if (en.kind === 'pearl') {                  // +2 each; the whole chain of 5 -> +10 more
-          S.eggs += 2; addTotal(2); syncHud(); sndEgg(); buzz(8); popCounter();
+          S.eggs += 2; addTotal(2); syncHud(); if (!play('pearl', 1)) sndEgg(); buzz(8); popCounter();
           const px = en.obj.position.x, py = en.baseY + 0.7, pz = en.obj.position.z;
           burst(px, py, pz, 0xffffff, 8, { speed: 2.4, size: 0.3, life: 0.45, tex: TEX['fx-sparkle'] ? 'fx-sparkle' : null });
           S.pearlGot = S.pearlGot || {};
