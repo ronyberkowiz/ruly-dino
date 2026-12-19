@@ -34,7 +34,7 @@
   #pausePlay{font-size:96px;line-height:1;filter:drop-shadow(0 6px 8px rgba(0,0,0,.45));
     animation:boing 1.4s ease-in-out infinite}
   #pauseHint{color:#fff7e0;font:800 20px/1.3 system-ui,sans-serif;text-shadow:0 2px 3px rgba(0,0,0,.5)}
-  #flyBar{position:fixed;top:calc(64px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);
+  #flyBar{transition:opacity .4s;position:fixed;top:calc(64px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);
     width:min(52vw,240px);height:14px;border-radius:99px;border:3px solid #5b3a1c;
     background:#7a4e26;z-index:5;display:none;overflow:hidden}
   #flyFill{height:100%;width:100%;border-radius:99px;background:linear-gradient(90deg,#8be04a,#ffd94d)}
@@ -591,6 +591,10 @@ function goFullscreen() {
     try { const p = rq.call(el); if (p && p.catch) p.catch(() => {}); } catch (e) {}
   }
 }
+/* phones: go full-screen on the very FIRST tap (intro gate / menu), so Android's "swipe to exit full screen"
+   toast plays out in the menu instead of covering Ruly at the start of the run (review 7) */
+if (matchMedia('(pointer:coarse)').matches && !/#(auto|nofs)/.test(location.hash))
+  document.addEventListener('pointerup', () => goFullscreen(), { once: true });
 $('fsBtn').addEventListener('click', e => {
   e.stopPropagation();
   if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (e) {} }
@@ -1372,9 +1376,17 @@ function isLeafy(p) {
   if (!art) p.traverse(o => { if (!art && o.userData && o.userData.art) art = o.userData.art; });
   return (p.userData.leafy = !!art && !NOT_LEAFY.test(art));
 }
+function shadowTexture() {                               // soft-edged contact shadow (hard discs read as holes — review 7)
+  if (shadowTexture.t) return shadowTexture.t;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,.7)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  return (shadowTexture.t = new THREE.CanvasTexture(c));
+}
 function blob(parent, r) {
-  const m = new THREE.Mesh(new THREE.CircleGeometry(r, 20),
-    new THREE.MeshBasicMaterial({ color: 0x1e3a1e, transparent: true, opacity: 0.18, depthWrite: false }));
+  const m = new THREE.Mesh(new THREE.CircleGeometry(r * 1.3, 24),
+    new THREE.MeshBasicMaterial({ color: 0x1e3a1e, map: shadowTexture(), transparent: true, opacity: 0.18, depthWrite: false }));
   m.rotation.x = -Math.PI / 2; m.position.y = 0.02;
   m.userData.blob = true;
   parent.add(m);
@@ -1517,8 +1529,8 @@ function buildTemplates() {
     TPL.egg = () => {
       const g = base();
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxTexture(), color: 0xffcf3a, transparent: true,
-        opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
-      glow.scale.set(1.5, 1.5, 1);
+        opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending }));
+      glow.scale.set(1.2, 1.2, 1);
       g.userData.sprite.add(glow); glow.position.set(0, 0.43, -0.05);
       g.userData.glow = glow;
       return g;
@@ -2674,7 +2686,8 @@ function buildPlants() {
    landing together with the other lanes' pieces (all 3 river lanes blocked). Push them out so they ARRIVE
    exactly when a still object at that slot would. */
 const APPROACH = { ammonite: 3.0, ink: 7.5, ptero: 3.2, 'ptero-flock': 3.2, plesio2: 4.2, puffer: 3.4 };
-const PASS_FADE = new Set(['coral-arch', 'manta', 'turtle', 'stalactite', 'stone-gate', 'siderock', 'trex', 'rune-stone', 'canopy', 'ptero', 'bush', 'raptor', 'boulder', 'jungle-stone', 'waterfall', 'jelly', 'crocx', 'dshark', 'plesio2', 'octopus', 'ruins', 'cave-hang', 'mosquito', 'branch-water', 'croc-family', 'fallen-tree', 'sky-rock', 'storm', 'ptero-flock', 'reed-island', 'dragonfly', 'croc-snap']);
+const PASS_FADE = new Set(['coral-arch', 'manta', 'turtle', 'stalactite', 'stone-gate', 'siderock', 'trex', 'rune-stone', 'canopy', 'ptero', 'bush', 'raptor', 'boulder', 'jungle-stone', 'waterfall', 'jelly', 'crocx', 'dshark', 'plesio2', 'octopus', 'ruins', 'cave-hang', 'mosquito', 'branch-water', 'croc-family', 'fallen-tree', 'sky-rock', 'storm', 'ptero-flock', 'reed-island', 'dragonfly', 'croc-snap',
+  'puffer', 'stalagmite', 'ichthyo', 'ammonite', 'giant-clam', 'eel', 'shark', 'rock', 'mossy-pillar', 'river-rock', 'croc2', 'croc']);   // review 7: nothing may sweep past the lens
 function addEnt(kind, lane, z, baseY) {
   if (APPROACH[kind] && S.speed > 0) z *= (S.speed + APPROACH[kind]) / S.speed;
   if (kind === 'cave-arch') lane = 0;                    // the frame always spans the tunnel centre
@@ -2777,7 +2790,7 @@ function addActionArrow(obj, kind, rule) {
 /* obstacles get a darker, wider contact shadow so they sit ON the ground instead of floating */
 function groundObstacle(obj) {
   obj.traverse(o => {
-    if (o.userData && o.userData.blob) { o.material.opacity = 0.36; o.material.color.set(0x0b0906); o.scale.setScalar(1.15); }
+    if (o.userData && o.userData.blob) { o.material.opacity = 0.3; o.material.color.set(0x1a120a); o.scale.setScalar(1.1); }
   });
 }
 function addGate(z, dark) {
@@ -3292,7 +3305,7 @@ function scheduleStages() {
     S.gateOut = S.caveEndAt;
     addGate(S.caveEndAt - S.dist, false);
   }
-  if (isGround() && S.dist > S.nextCaveAt) {
+  if (isGround() && S.dist > S.nextCaveAt - 3) {          // flash as Ruly steps INTO the mouth — it covers the gate passing the lens (review 7)
     if (S.water || swingT >= 0) { S.nextCaveAt = S.dist + 80; return; }   // finish the river first
     transitionTo('cave', () => {
       S.caveEndAt = S.dist + CAVE_LEN;
@@ -3588,6 +3601,7 @@ function update(dt) {
         monster.scale.set(sq, 2 - sq, 1);
         if (S.bossSpit > 0) S.bossSpit -= dt * 4;
       }
+      flyBar.style.opacity = S.bossT > 0 ? '0' : '';      // air is frozen during the fight — the bar hid the monster's face (review 7)
       if (S.bossT > 0) {
         S.bossT -= dt;
         S.deepUntil = Math.max(S.deepUntil, S.t + 5);      // never run out of air mid-fight
@@ -3771,6 +3785,11 @@ function update(dt) {
         if (o <= 0) en.obj.visible = false;
         else en.obj.traverse(m => { if (m.material) { m.material.transparent = true; m.material.opacity = o; } });
       }
+      if ((en.kind === 'gate' || en.kind === 'ruins') && en.z < 1.8) {   // the cave-mouth painting filled the whole phone screen as you went through (review 7)
+        const o = Math.max(0, (en.z - 0.2) / 1.6);
+        if (o <= 0) en.obj.visible = false;
+        else en.obj.traverse(m => { if (m.material) { m.material.transparent = true; m.material.opacity = o; } });
+      }
       if (en.z < -0.4 && PASS_FADE.has(en.kind)) {          // tall overhead pieces must never sweep through the camera
         const o = Math.max(0, 1 + (en.z + 0.4) / 1.6);
         if (o <= 0) en.obj.visible = false;
@@ -3914,13 +3933,24 @@ function update(dt) {
       }
     }
     boostFx.style.opacity = S.boostT > 0 ? '1' : '0';
+    /* cave: the painted tunnel end is a blown-out white hole — keep it dark until the real exit is near (review 7) */
+    if (S.stage === 'cave') {
+      const left = S.caveEndAt - S.dist, k = Math.min(1, Math.max(0, 1 - (left - 25) / 75));
+      bgMat.color.setScalar(0.1 + 0.9 * k);
+    } else if (bgMat.color.r !== 1) bgMat.color.setScalar(1);
     /* the chasing T-Rex after a stumble */
     if (S.chaseT > 0) {
       S.chaseT -= dt;
       chaser.visible = true;
       chaser.material.opacity = Math.min(1, S.chaseT * 3);   // solid until the last moment — it read as a ghost (review 4)
-      chaser.position.x += (S.laneF * LANE_X * 0.92 - chaser.position.x) * Math.min(1, dt * 3);
-      chaser.position.y = Math.abs(Math.sin(S.t * 9)) * 0.5;
+      /* runs BESIDE-behind the player, never between camera and Ruly (phone portrait: it hid Ruly — review 7) */
+      const cpx = S.laneF * LANE_X;
+      if (cpx > 0.3) chaser.userData.side = -1; else if (cpx < -0.3) chaser.userData.side = 1;
+      const cside = chaser.userData.side || 1;
+      chaser.position.x += (cpx + cside * 1.55 - chaser.position.x) * Math.min(1, dt * 3);
+      chaser.scale.x = cside;                                // art faces left → mirror when it runs on the left
+      chaser.rotation.y = 0.15 * cside;
+      chaser.position.y = -0.1 + Math.abs(Math.sin(S.t * 9)) * 0.35;
       chaser.rotation.z = Math.sin(S.t * 9) * 0.08;        // galloping sway
       if (S.chaseT <= 0) chaser.visible = false;
     }
@@ -4523,10 +4553,12 @@ function eggToCounter(wx, wy, wz) {
   _v3.set(wx, wy, wz).project(camera);
   const sx = (_v3.x * 0.5 + 0.5) * innerWidth, sy = (-_v3.y * 0.5 + 0.5) * innerHeight;
   const r = eggPill.getBoundingClientRect();
-  const el = document.createElement('div');
-  el.textContent = '\u{1F95A}';
-  el.style.cssText = 'position:fixed;left:0;top:0;z-index:7;font-size:30px;pointer-events:none;' +
-    'transform:translate(' + (sx - 15) + 'px,' + (sy - 15) + 'px) scale(1.2);' +
+  /* the painted golden egg, small — the orange emoji read as a blob over Ruly on the phone (review 7) */
+  const src = TEX.egg && TEX.egg.image && TEX.egg.image.src;
+  const el = document.createElement(src ? 'img' : 'div');
+  if (src) el.src = src; else el.textContent = '\u{1F95A}';
+  el.style.cssText = 'position:fixed;left:0;top:0;z-index:7;width:22px;height:auto;font-size:20px;pointer-events:none;opacity:.9;' +
+    'transform:translate(' + (sx - 11) + 'px,' + (sy - 30) + 'px) scale(.8);' +
     'transition:transform .5s cubic-bezier(.5,-0.3,.8,.6);filter:drop-shadow(0 0 6px #ffe36b)';
   document.body.appendChild(el);
   flyingEggs++;
@@ -4598,11 +4630,12 @@ function fishTexture(col) {
 function buildDeep() {
   const M = window.MANIFEST;
   const pick = names => names.filter(n => M[n] && TEX[n]);
-  const CORAL = pick(['coral-rock', 'sea-anemone', 'sponge-pink', 'sea-fan', 'brain-coral', 'shell-pile']);
+  const CORAL = pick(['coral-rock', 'sea-anemone', 'sponge-pink', 'sea-fan', 'brain-coral', 'sea-anemone', 'sea-fan']);   // shell-pile was in every frame — now rare (below)
   const REAL_WEEDS = pick(['kelp', 'seaweed']);
   const WEEDS = REAL_WEEDS.length ? REAL_WEEDS : pick(['water-plants', 'reeds1', 'reeds4', 'plant-teal', 'plant-pink', 'fern-rainbow']);
   const realReef = CORAL.length >= 3;                     // painted reef art -> keep its own colours
-  const ROCKS = pick(['rock-moss', 'rock-cluster', 'nat-mossyrock', 'reed-rock', 'boulder', 'crystals', 'rock-spire']);
+  /* sea floor only: no land reeds (reed-rock), cave crystals or standing spires under water (review 7) */
+  const ROCKS = pick(['coral-rock', 'rock-cluster', 'brain-coral']);
   /* existing jungle art doubles as reef life: per-instance tints push it toward coral colours */
   const REEF_HUES = [0xffffff, 0xffb8cc, 0xffcf96, 0xdab8ff, 0xb2fff0, 0xfff2a0];
   const place = (b, x, z, sway) => {
@@ -4624,6 +4657,10 @@ function buildDeep() {
     if (!realReef || list === ROCKS) b.material.userData.baseTint.set(REEF_HUES[(Math.random() * REEF_HUES.length) | 0]);
     if (Math.random() < 0.5) b.scale.x = -1;
     place(b, x, z, list === WEEDS);
+  }
+  if (M['shell-pile'] && TEX['shell-pile']) for (let i = 0; i < 5; i++) {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    place(billboard('shell-pile', 0.9 + Math.random() * 0.5), side * (4.6 + Math.random() * 5), -Math.random() * (VIEW + 10), false);
   }
   /* tall swaying kelp ribbons (procedural — always there, frame the channel) */
   const kTex = kelpTexture();
@@ -5163,9 +5200,9 @@ loadTextures(() => {
   if (best > 0) { bestEl.textContent = best; bestPill.style.display = 'flex'; }
   $('dinoRow').style.display = 'none';                    // picker appears on the end screen only
   const chaseSprite = window.MANIFEST['trex-chase'] ? 'trex-chase' : 'trex';
-  chaser = billboard(chaseSprite, chaseSprite === 'trex-chase' ? 1.7 : 2.3);
+  chaser = billboard(chaseSprite, chaseSprite === 'trex-chase' ? 1.45 : 2.0);
   chaser.material.transparent = true;
-  chaser.position.set(0, 0, 1.4);
+  chaser.position.set(1.55, 0, 0.8);
   chaser.rotation.y = chaseSprite === 'trex-chase' ? 0.15 : 0.6;   // side-view art needs no fake angle
   chaser.rotation.x = -0.14;                              // leaning into the run
   chaser.material.side = THREE.DoubleSide;
