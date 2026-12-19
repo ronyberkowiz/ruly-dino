@@ -2412,6 +2412,22 @@ function buildPlants() {
     scene.add(g);
     plants.push(g);
   }
+  /* FOREST WALL (review 7, phone landscape): beyond x~12 the flanks still showed flat bare ground all the way to the
+     horizon. A dense, tall, overlapping wall of trees and big bushes far out on both sides closes the jungle in,
+     with lighter haze than the far row so it reads as forest, not fog. Right side starts beyond the river's far bank. */
+  const WALL_HAZE = 0xd3dcc8;
+  if (FAR_TREES.length) for (let i = 0; i < 72; i++) {
+    const side = i % 2 ? 1 : -1, tree = Math.random() < 0.62 || !FAR_BUSH.length;
+    const pool = tree ? FAR_TREES : FAR_BUSH;
+    const g = deco(pool[(Math.random() * pool.length) | 0], tree ? 6.2 + Math.random() * 4.6 : 3.0 + Math.random() * 2.2);
+    g.scale.x *= Math.random() < 0.5 ? -1 : 1;
+    g.userData.sprite.material.userData.baseTint.set(WALL_HAZE);
+    g.userData.gap = 2;
+    const dx = side < 0 ? 9.5 + Math.random() * 18 : 18 + Math.random() * 14;
+    g.position.set(side * dx, 0, -(i / 72) * VIEW * 2 - 10);
+    scene.add(g);
+    plants.push(g);
+  }
   /* MID row (round-12) — the band between the rich roadside verge (x<4.5) and the hazy far row (x>9) read
      as bare grass, especially on a wide screen. This fills x 5-10 with full-colour, mid-sized plants
      (only lightly hazed) so the scenery thins out gradually instead of dropping off a cliff. */
